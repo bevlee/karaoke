@@ -20,7 +20,8 @@ function findYtDlp(): string {
 
 let ytDlpBin: string | null = null;
 
-router.get('/', async (req: Request, res: Response) => {
+// Stream audio through the server to avoid CORS issues
+router.get('/stream', async (req: Request, res: Response) => {
   const { videoId } = req.query;
   if (!videoId || typeof videoId !== 'string') {
     res.status(400).json({ error: 'Missing videoId' });
@@ -36,31 +37,38 @@ router.get('/', async (req: Request, res: Response) => {
 
   const url = `https://www.youtube.com/watch?v=${videoId}`;
 
+  // Use yt-dlp to pipe audio directly to stdout
   const ytdlp = spawn(ytDlpBin, [
     '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio',
-    '--get-url',
+    '-o', '-',
     url,
   ]);
 
-  let streamUrl = '';
-  let errorOutput = '';
+  let headersSent = false;
 
   ytdlp.stdout.on('data', (data: Buffer) => {
-    streamUrl += data.toString().trim();
+    if (!headersSent) {
+      res.setHeader('Content-Type', 'audio/webm');
+      res.setHeader('Accept-Ranges', 'none');
+      headersSent = true;
+    }
+    res.write(data);
   });
 
-  ytdlp.stderr.on('data', (data: Buffer) => {
-    errorOutput += data.toString();
+  ytdlp.stderr.on('data', () => {
+    // yt-dlp prints progress to stderr, ignore it
   });
 
   ytdlp.on('close', (code) => {
-    if (code !== 0 || !streamUrl) {
-      console.error('yt-dlp error:', errorOutput);
-      res.status(500).json({ error: 'Failed to extract audio URL. Make sure yt-dlp is installed and up to date.' });
+    if (!headersSent && code !== 0) {
+      res.status(500).json({ error: 'Failed to stream audio' });
       return;
     }
+    res.end();
+  });
 
-    res.json({ url: streamUrl });
+  req.on('close', () => {
+    ytdlp.kill();
   });
 });
 

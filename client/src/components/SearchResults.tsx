@@ -1,4 +1,4 @@
-import { VideoResult } from '../App';
+import type { VideoResult } from '../types';
 
 interface Props {
   results: VideoResult[];

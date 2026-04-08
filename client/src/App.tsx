@@ -1,20 +1,23 @@
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import SearchBar from './components/SearchBar';
 import SearchResults from './components/SearchResults';
 import Player from './components/Player';
-
-export interface VideoResult {
-  videoId: string;
-  title: string;
-  channel: string;
-  thumbnail: string;
-}
+import QueueSidebar from './components/QueueSidebar';
+import { useAudioEngine } from './hooks/useAudioEngine';
+import type { VideoResult } from './types';
 
 function App() {
   const [results, setResults] = useState<VideoResult[]>([]);
-  const [selectedVideo, setSelectedVideo] = useState<VideoResult | null>(null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [queue, setQueue] = useState<VideoResult[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(-1);
+  const audioEngine = useAudioEngine();
+
+  const currentVideo = currentIndex >= 0 ? queue[currentIndex] : null;
+  const nextVideo = currentIndex >= 0 && currentIndex < queue.length - 1
+    ? queue[currentIndex + 1]
+    : null;
 
   const handleSearch = async (query: string) => {
     if (!query.trim()) return;
@@ -32,30 +35,121 @@ function App() {
     }
   };
 
+  const handleAddToQueue = useCallback((video: VideoResult) => {
+    setQueue(prev => {
+      const newQueue = [...prev, video];
+      // If nothing is playing, start playing this one
+      if (currentIndex === -1) {
+        setCurrentIndex(0);
+      }
+      return newQueue;
+    });
+    // If nothing was playing, set index to 0
+    setCurrentIndex(prev => prev === -1 ? 0 : prev);
+  }, [currentIndex]);
+
+  const handleSongEnded = useCallback(() => {
+    setCurrentIndex(prev => {
+      if (prev < queue.length - 1) {
+        return prev + 1;
+      }
+      return prev; // Stay on last song
+    });
+  }, [queue.length]);
+
+  const handleRemove = useCallback((index: number) => {
+    setQueue(prev => prev.filter((_, i) => i !== index));
+    // Adjust currentIndex if needed
+    setCurrentIndex(prev => {
+      if (index < prev) return prev - 1;
+      return prev;
+    });
+  }, []);
+
+  const handleReorder = useCallback((fromIndex: number, toIndex: number) => {
+    setQueue(prev => {
+      const newQueue = [...prev];
+      const [moved] = newQueue.splice(fromIndex, 1);
+      newQueue.splice(toIndex, 0, moved);
+      return newQueue;
+    });
+  }, []);
+
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col">
-      <header className="p-6 border-b border-gray-800">
-        <h1 className="text-4xl font-bold text-center text-purple-400 tracking-widest uppercase">
+    <div className="h-screen bg-gray-950 flex flex-col">
+      <header className="p-4 border-b border-gray-800 flex-shrink-0">
+        <h1 className="text-3xl font-bold text-center text-purple-400 tracking-widest uppercase">
           Karaoke
         </h1>
       </header>
 
-      {!selectedVideo ? (
-        <main className="flex-1 flex flex-col items-center p-6 gap-8">
-          <SearchBar onSearch={handleSearch} isLoading={isSearching} />
-          {searchError && (
-            <p className="text-red-400 text-lg">{searchError}</p>
+      <div className="flex flex-1 min-h-0">
+        {/* Main content */}
+        <div className="flex-1 flex flex-col min-h-0">
+          {currentVideo ? (
+            <Player
+              video={currentVideo}
+              nextVideo={nextVideo}
+              audioEngine={audioEngine}
+              onSongEnded={handleSongEnded}
+              onSkip={handleSongEnded}
+              hasNext={currentIndex < queue.length - 1}
+            />
+          ) : (
+            <main className="flex-1 flex flex-col items-center p-6 gap-8 overflow-y-auto">
+              <SearchBar onSearch={handleSearch} isLoading={isSearching} />
+              {searchError && (
+                <p className="text-red-400 text-lg">{searchError}</p>
+              )}
+              {results.length > 0 && (
+                <SearchResults results={results} onSelect={handleAddToQueue} />
+              )}
+            </main>
           )}
-          {results.length > 0 && (
-            <SearchResults results={results} onSelect={setSelectedVideo} />
+
+          {/* Search bar when playing */}
+          {currentVideo && (
+            <div className="border-t border-gray-800 p-4 flex-shrink-0">
+              <div className="max-w-3xl mx-auto">
+                <SearchBar onSearch={handleSearch} isLoading={isSearching} />
+                {searchError && (
+                  <p className="text-red-400 text-sm mt-2">{searchError}</p>
+                )}
+                {results.length > 0 && (
+                  <div className="mt-4 max-h-48 overflow-y-auto">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      {results.map(video => (
+                        <button
+                          key={video.videoId}
+                          onClick={() => handleAddToQueue(video)}
+                          className="bg-gray-800 rounded-lg overflow-hidden hover:bg-gray-700 transition-colors text-left text-sm"
+                        >
+                          <img
+                            src={video.thumbnail}
+                            alt={video.title}
+                            className="w-full aspect-video object-cover"
+                          />
+                          <div className="p-2">
+                            <p className="text-white text-xs font-medium line-clamp-2">{video.title}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           )}
-        </main>
-      ) : (
-        <Player
-          video={selectedVideo}
-          onBack={() => setSelectedVideo(null)}
+        </div>
+
+        {/* Queue sidebar */}
+        <QueueSidebar
+          queue={queue}
+          currentIndex={currentIndex}
+          onRemove={handleRemove}
+          onReorder={handleReorder}
         />
-      )}
+      </div>
     </div>
   );
 }
