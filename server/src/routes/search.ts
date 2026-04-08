@@ -3,6 +3,18 @@ import axios from 'axios';
 
 const router = Router();
 
+interface YouTubeSearchItem {
+  id: { videoId?: string };
+  snippet?: {
+    title?: string;
+    channelTitle?: string;
+    thumbnails?: {
+      medium?: { url?: string };
+      default?: { url?: string };
+    };
+  };
+}
+
 router.get('/', async (req: Request, res: Response) => {
   const { q } = req.query;
   if (!q || typeof q !== 'string') {
@@ -30,18 +42,30 @@ router.get('/', async (req: Request, res: Response) => {
       }
     );
 
-    const items = response.data.items.map((item: any) => ({
-      videoId: item.id.videoId,
-      title: item.snippet.title,
-      channel: item.snippet.channelTitle,
-      thumbnail: item.snippet.thumbnails.medium.url,
-    }));
+    const items = (response.data.items as YouTubeSearchItem[])
+      .map((item) => {
+        const videoId = item.id?.videoId;
+        if (!videoId) return null;
+        const snippet = item.snippet ?? {};
+        return {
+          videoId,
+          title: snippet.title ?? 'Unknown title',
+          channel: snippet.channelTitle ?? 'Unknown channel',
+          thumbnail: snippet.thumbnails?.medium?.url ?? snippet.thumbnails?.default?.url ?? '',
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
 
     res.json({ items });
-  } catch (err: any) {
-    const status = err.response?.status || 500;
-    const message = err.response?.data?.error?.message || 'Search failed';
-    res.status(status).json({ error: message });
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const status = err.response?.status ?? 500;
+      const message = (err.response?.data as { error?: { message?: string } })?.error?.message ?? 'Search failed';
+      res.status(status).json({ error: message });
+    } else {
+      const message = err instanceof Error ? err.message : String(err);
+      res.status(500).json({ error: message });
+    }
   }
 });
 

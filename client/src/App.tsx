@@ -3,8 +3,12 @@ import SearchBar from './components/SearchBar';
 import SearchResults from './components/SearchResults';
 import Player from './components/Player';
 import QueueSidebar from './components/QueueSidebar';
+import LibraryTab from './components/LibraryTab';
 import { useAudioEngine } from './hooks/useAudioEngine';
+import { useCache } from './hooks/useCache';
 import type { VideoResult } from './types';
+
+type Tab = 'search' | 'library';
 
 function App() {
   const [results, setResults] = useState<VideoResult[]>([]);
@@ -12,7 +16,9 @@ function App() {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [queue, setQueue] = useState<VideoResult[]>([]);
   const [currentIndex, setCurrentIndex] = useState(-1);
+  const [tab, setTab] = useState<Tab>('search');
   const audioEngine = useAudioEngine();
+  const cache = useCache();
 
   const currentVideo = currentIndex >= 0 ? queue[currentIndex] : null;
   const nextVideo = currentIndex >= 0 && currentIndex < queue.length - 1
@@ -38,28 +44,30 @@ function App() {
   const handleAddToQueue = useCallback((video: VideoResult) => {
     setQueue(prev => {
       const newQueue = [...prev, video];
-      // If nothing is playing, start playing this one
       if (currentIndex === -1) {
         setCurrentIndex(0);
       }
       return newQueue;
     });
-    // If nothing was playing, set index to 0
     setCurrentIndex(prev => prev === -1 ? 0 : prev);
-  }, [currentIndex]);
+
+    // Auto-download for cache if not already cached
+    if (!cache.isCached(video.videoId) && !cache.isDownloading(video.videoId)) {
+      cache.downloadSong(video);
+    }
+  }, [currentIndex, cache]);
 
   const handleSongEnded = useCallback(() => {
     setCurrentIndex(prev => {
       if (prev < queue.length - 1) {
         return prev + 1;
       }
-      return prev; // Stay on last song
+      return prev;
     });
   }, [queue.length]);
 
   const handleRemove = useCallback((index: number) => {
     setQueue(prev => prev.filter((_, i) => i !== index));
-    // Adjust currentIndex if needed
     setCurrentIndex(prev => {
       if (index < prev) return prev - 1;
       return prev;
@@ -78,13 +86,34 @@ function App() {
   return (
     <div className="h-screen bg-gray-950 flex flex-col">
       <header className="p-4 border-b border-gray-800 flex-shrink-0">
-        <h1 className="text-3xl font-bold text-center text-purple-400 tracking-widest uppercase">
-          Karaoke
-        </h1>
+        <div className="flex items-center justify-center gap-8">
+          <h1 className="text-3xl font-bold text-purple-400 tracking-widest uppercase">
+            Karaoke
+          </h1>
+          {!currentVideo && (
+            <div className="flex gap-1 bg-gray-800 rounded-lg p-1">
+              <button
+                onClick={() => setTab('search')}
+                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  tab === 'search' ? 'bg-purple-600 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Search
+              </button>
+              <button
+                onClick={() => setTab('library')}
+                className={`px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${
+                  tab === 'library' ? 'bg-purple-600 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Library
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
       <div className="flex flex-1 min-h-0">
-        {/* Main content */}
         <div className="flex-1 flex flex-col min-h-0">
           {currentVideo ? (
             <Player
@@ -97,12 +126,25 @@ function App() {
             />
           ) : (
             <main className="flex-1 flex flex-col items-center p-6 gap-8 overflow-y-auto">
-              <SearchBar onSearch={handleSearch} isLoading={isSearching} />
-              {searchError && (
-                <p className="text-red-400 text-lg">{searchError}</p>
-              )}
-              {results.length > 0 && (
-                <SearchResults results={results} onSelect={handleAddToQueue} />
+              {tab === 'search' ? (
+                <>
+                  <SearchBar onSearch={handleSearch} isLoading={isSearching} />
+                  {searchError && (
+                    <p className="text-red-400 text-lg">{searchError}</p>
+                  )}
+                  {results.length > 0 && (
+                    <SearchResults
+                      results={results}
+                      onSelect={handleAddToQueue}
+                      cache={cache}
+                    />
+                  )}
+                </>
+              ) : (
+                <LibraryTab
+                  onSelect={handleAddToQueue}
+                  onDelete={cache.deleteSong}
+                />
               )}
             </main>
           )}
@@ -142,7 +184,6 @@ function App() {
           )}
         </div>
 
-        {/* Queue sidebar */}
         <QueueSidebar
           queue={queue}
           currentIndex={currentIndex}

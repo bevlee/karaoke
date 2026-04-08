@@ -1,9 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { spawn, spawnSync } from 'child_process';
+import fs from 'fs';
+import { songQueries } from '../db';
 
 const router = Router();
 
-// Find yt-dlp binary — check common install locations
 function findYtDlp(): string {
   const candidates = [
     'yt-dlp',
@@ -20,11 +21,23 @@ function findYtDlp(): string {
 
 let ytDlpBin: string | null = null;
 
-// Stream audio through the server to avoid CORS issues
+// Stream audio — serve from cache if available, otherwise stream via yt-dlp
 router.get('/stream', async (req: Request, res: Response) => {
   const { videoId } = req.query;
   if (!videoId || typeof videoId !== 'string') {
     res.status(400).json({ error: 'Missing videoId' });
+    return;
+  }
+
+  // Check cache first
+  const cached = songQueries.getById.get(videoId);
+  if (cached && fs.existsSync(cached.filePath)) {
+    const stat = fs.statSync(cached.filePath);
+    res.writeHead(200, {
+      'Content-Length': stat.size,
+      'Content-Type': 'audio/webm',
+    });
+    fs.createReadStream(cached.filePath).pipe(res);
     return;
   }
 
@@ -37,7 +50,6 @@ router.get('/stream', async (req: Request, res: Response) => {
 
   const url = `https://www.youtube.com/watch?v=${videoId}`;
 
-  // Use yt-dlp to pipe audio directly to stdout
   const ytdlp = spawn(ytDlpBin, [
     '-f', 'bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio',
     '-o', '-',
