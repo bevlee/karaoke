@@ -2,8 +2,10 @@ import { useRef, useCallback, useEffect } from 'react';
 import * as Tone from 'tone';
 
 export interface PreloadedAudio {
-  player: Tone.Player;
+  audio: HTMLAudioElement;
+  source: MediaElementAudioSourceNode;
   pitchShift: Tone.PitchShift;
+  gain: GainNode;
 }
 
 export interface AudioEngine {
@@ -18,19 +20,27 @@ export interface AudioEngine {
 }
 
 export function useAudioEngine(): AudioEngine {
-  const playerRef = useRef<Tone.Player | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const sourceRef = useRef<MediaElementAudioSourceNode | null>(null);
   const pitchShiftRef = useRef<Tone.PitchShift | null>(null);
+  const gainRef = useRef<GainNode | null>(null);
   const currentPitchRef = useRef(0);
   const onEndedRef = useRef<(() => void) | null>(null);
 
   const cleanup = useCallback(() => {
-    if (playerRef.current) {
-      try { playerRef.current.stop(); } catch {}
-      playerRef.current.dispose();
-      playerRef.current = null;
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+      audioRef.current = null;
+    }
+    sourceRef.current = null;
+    if (gainRef.current) {
+      try { gainRef.current.disconnect(); } catch {}
+      gainRef.current = null;
     }
     if (pitchShiftRef.current) {
-      pitchShiftRef.current.dispose();
+      try { pitchShiftRef.current.dispose(); } catch {}
       pitchShiftRef.current = null;
     }
   }, []);
@@ -43,29 +53,65 @@ export function useAudioEngine(): AudioEngine {
     const audioUrl = `/api/audio/stream?videoId=${videoId}`;
     await Tone.start();
 
+    const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
+    audio.preload = 'auto';
+
+    // Get the raw AudioContext from Tone
+    const ctx = Tone.getContext().rawContext as AudioContext;
+
+    // Create pitch shifter
     const pitchShift = new Tone.PitchShift({
       pitch: currentPitchRef.current,
       windowSize: 0.1,
       delayTime: 0,
       feedback: 0,
     }).toDestination();
-    const player = new Tone.Player(audioUrl).connect(pitchShift);
-    await Tone.loaded();
 
-    return { player, pitchShift };
+    // Use a GainNode as a bridge between raw Web Audio and Tone
+    const gain = ctx.createGain();
+    gain.connect(pitchShift.input as unknown as AudioNode);
+
+    // Set src after creating nodes to avoid race conditions
+    audio.src = audioUrl;
+
+    // Create MediaElementSource — must only be called once per element
+    const source = ctx.createMediaElementSource(audio);
+    source.connect(gain);
+
+    // Wait for enough data to start playing
+    await new Promise<void>((resolve, reject) => {
+      const onCanPlay = () => {
+        audio.removeEventListener('canplaythrough', onCanPlay);
+        audio.removeEventListener('error', onError);
+        resolve();
+      };
+      const onError = () => {
+        audio.removeEventListener('canplaythrough', onCanPlay);
+        audio.removeEventListener('error', onError);
+        reject(new Error('Failed to load audio'));
+      };
+      // Use canplaythrough instead of canplay for more reliable buffering
+      if (audio.readyState >= 3) {
+        resolve();
+      } else {
+        audio.addEventListener('canplaythrough', onCanPlay);
+        audio.addEventListener('error', onError);
+      }
+    });
+
+    return { audio, source, pitchShift, gain };
   }, []);
 
   const activatePreloaded = useCallback((preloaded: PreloadedAudio) => {
     cleanup();
-    playerRef.current = preloaded.player;
+    audioRef.current = preloaded.audio;
+    sourceRef.current = preloaded.source;
     pitchShiftRef.current = preloaded.pitchShift;
+    gainRef.current = preloaded.gain;
 
-    // Wire up onended
-    preloaded.player.onstop = () => {
-      // Only fire onEnded if the player has finished (buffer fully played)
-      if (preloaded.player.state === 'stopped' && onEndedRef.current) {
-        onEndedRef.current();
-      }
+    preloaded.audio.onended = () => {
+      onEndedRef.current?.();
     };
   }, [cleanup]);
 
@@ -75,22 +121,25 @@ export function useAudioEngine(): AudioEngine {
   }, [preload, activatePreloaded]);
 
   const play = useCallback(async () => {
-    if (!playerRef.current) return;
+    if (!audioRef.current) return;
     await Tone.start();
-    if (playerRef.current.state !== 'started') {
-      playerRef.current.start();
+    try {
+      await audioRef.current.play();
+    } catch {
+      // Autoplay may be blocked
     }
   }, []);
 
   const pause = useCallback(() => {
-    if (playerRef.current && playerRef.current.state === 'started') {
-      playerRef.current.stop();
+    if (audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
     }
   }, []);
 
   const stop = useCallback(() => {
-    if (playerRef.current) {
-      try { playerRef.current.stop(); } catch {}
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
     }
   }, []);
 

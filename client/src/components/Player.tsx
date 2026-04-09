@@ -65,12 +65,10 @@ export default function Player({ video, nextVideo, audioEngine, onSongEnded, onS
       if (!cancelled) {
         // Dispose old preloaded if different
         if (preloadedRef.current && preloadedRef.current.videoId !== nextVideo.videoId) {
-          preloadedRef.current.audio.player.dispose();
           preloadedRef.current.audio.pitchShift.dispose();
         }
         preloadedRef.current = { videoId: nextVideo.videoId, audio: preloaded };
       } else {
-        preloaded.player.dispose();
         preloaded.pitchShift.dispose();
       }
     }).catch(() => {

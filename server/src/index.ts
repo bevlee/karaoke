@@ -2,10 +2,12 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
+import { createServer } from 'http';
 import { spawnSync } from 'child_process';
 import searchRouter from './routes/search';
 import audioRouter from './routes/audio';
 import cacheRouter from './routes/cache';
+import { setupWebSocket } from './ws';
 
 dotenv.config();
 
@@ -46,7 +48,10 @@ app.get('*', (_req, res) => {
   res.sendFile(path.join(publicPath, 'index.html'));
 });
 
-const server = app.listen(PORT, () => {
+const server = createServer(app);
+setupWebSocket(server);
+
+server.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
 
