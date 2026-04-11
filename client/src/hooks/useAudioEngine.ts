@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, useMemo } from 'react';
 import * as Tone from 'tone';
 
 export interface PreloadedAudio {
@@ -154,5 +154,6 @@ export function useAudioEngine(): AudioEngine {
     onEndedRef.current = cb;
   }, []);
 
-  return { load, preload, activatePreloaded, play, pause, stop, setPitch, onEnded };
+  return useMemo(() => ({ load, preload, activatePreloaded, play, pause, stop, setPitch, onEnded }),
+    [load, preload, activatePreloaded, play, pause, stop, setPitch, onEnded]);
 }

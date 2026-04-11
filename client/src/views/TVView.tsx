@@ -37,7 +37,8 @@ export default function TVView() {
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const currentVideoIdRef = useRef<string | null>(null);
 
-  const { queue, currentIndex, pitch } = sync.state;
+  const { state, skip, onPlaybackCommand, onPitchChange, connected } = sync;
+  const { queue, currentIndex, pitch } = state;
   const currentVideo = currentIndex >= 0 ? queue[currentIndex] : null;
   const nextVideo = currentIndex >= 0 && currentIndex < queue.length - 1
     ? queue[currentIndex + 1]
@@ -45,12 +46,12 @@ export default function TVView() {
 
   // Handle song ended — notify server to advance
   const handleSongEnded = useCallback(() => {
-    sync.skip();
-  }, [sync]);
+    skip();
+  }, [skip]);
 
   // Listen for playback commands from remote
   useEffect(() => {
-    sync.onPlaybackCommand((command) => {
+    onPlaybackCommand((command) => {
       if (command === 'play') {
         ytPlayerRef.current?.playVideo();
         audioEngine.play();
@@ -59,14 +60,14 @@ export default function TVView() {
         audioEngine.pause();
       }
     });
-  }, [sync, audioEngine]);
+  }, [onPlaybackCommand, audioEngine]);
 
   // Listen for pitch changes from remote
   useEffect(() => {
-    sync.onPitchChange((semitones) => {
+    onPitchChange((semitones) => {
       audioEngine.setPitch(semitones);
     });
-  }, [sync, audioEngine]);
+  }, [onPitchChange, audioEngine]);
 
   // Apply initial pitch
   useEffect(() => {
@@ -191,7 +192,7 @@ export default function TVView() {
         <p className="text-white text-2xl">
           Click anywhere to start
         </p>
-        {!sync.connected && (
+        {!connected && (
           <p className="text-red-400 text-lg mt-4">Connecting to server...</p>
         )}
       </div>
@@ -211,7 +212,7 @@ export default function TVView() {
         <p className="text-gray-600 text-lg mt-4">
           Use the remote to search and queue songs
         </p>
-        {!sync.connected && (
+        {!connected && (
           <p className="text-red-400 text-lg mt-4">Connecting to server...</p>
         )}
       </div>
