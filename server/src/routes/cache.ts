@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { songQueries, CachedSong } from '../db';
+import { publish } from '../library';
 
 const router = Router();
 
@@ -188,6 +189,7 @@ router.post('/:videoId', (req: Request, res: Response) => {
     };
 
     songQueries.insert.run(song);
+    publish();
     sendEvent({ stage: 'done', song });
     res.end();
   });
@@ -208,6 +210,7 @@ router.delete('/:videoId', (req: Request, res: Response) => {
   }
 
   songQueries.delete.run(videoId);
+  publish();
   res.json({ success: true });
 });
 
