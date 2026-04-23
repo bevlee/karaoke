@@ -90,17 +90,48 @@ The state service runs on OKE permanently. Deploy it whenever you change `state-
 
 ### 1. Build and push the image
 
-The Dockerfile is at `state-service/Dockerfile`. It must be built from the **repo root** so it can copy `shared/` and `remote/`:
+The Dockerfile is at `state-service/Dockerfile`. It must be built from the **repo root** so it can copy `shared/` and `remote/`.
+
+**One-time setup** (enables cross-platform builds on an Apple Silicon Mac):
+
+```bash
+docker buildx create --name karaoke-builder --use
+docker buildx inspect --bootstrap
+```
+
+**Build for arm64** (OKE Ampere A1 nodes) and push in one step:
 
 ```bash
 # From repo root
-docker build -t bevdev1/karaoke-state:0.3 -f state-service/Dockerfile .
-docker push bevdev1/karaoke-state:0.3
+docker buildx build \
+  --platform linux/arm64 \
+  -t bevdev1/karaoke-state:0.3 \
+  -f state-service/Dockerfile \
+  --push \
+  .
+```
+
+`buildx` + `--push` is required so the manifest is published as an arm64 image in Docker Hub. A plain `docker build` on an M-series Mac would produce an arm64 image locally, but `docker push` afterwards can strip the platform or push the host arch by accident — `buildx --push` is the reliable path.
+
+If your OKE nodes are amd64, swap to `--platform linux/amd64`. For a multi-arch image that runs on either:
+
+```bash
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t bevdev1/karaoke-state:0.3 \
+  -f state-service/Dockerfile \
+  --push \
+  .
 ```
 
 Bump the tag in [k8s/deployment.yaml](k8s/deployment.yaml):
 ```yaml
 image: docker.io/bevdev1/karaoke-state:0.3
+```
+
+Verify the pushed image's architecture:
+```bash
+docker buildx imagetools inspect bevdev1/karaoke-state:0.3
 ```
 
 ### 2. Apply manifests
