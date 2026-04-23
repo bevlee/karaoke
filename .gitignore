@@ -1,7 +1,12 @@
 node_modules/
-client/node_modules/
-server/node_modules/
 server/dist/
+server/public/
 server/.env
-client/dist/
+state-service/dist/
+state-service/public/
+state-service/.env
+tv/dist/
+remote/dist/
+**/tsconfig.tsbuildinfo
 .DS_Store
+.claude/

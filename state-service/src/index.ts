@@ -25,7 +25,8 @@ app.use('/api/search', searchRouter);
 
 const publicPath = path.join(__dirname, '../public');
 app.use(express.static(publicPath));
-app.get('*', (_req, res) => {
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api/')) return next();
   res.sendFile(path.join(publicPath, 'index.html'));
 });
 

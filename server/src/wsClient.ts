@@ -1,5 +1,5 @@
 import WebSocket from 'ws';
-import { getSnapshot } from './library';
+import { getSnapshot, LibrarySong } from './library';
 
 interface QueueItem {
   videoId: string;
@@ -20,7 +20,7 @@ function send(msg: object) {
   }
 }
 
-export function sendLibraryUpdate(library: { videoId: string; title: string; channel: string; thumbnail: string; status: 'cached' }[]) {
+export function sendLibraryUpdate(library: LibrarySong[]) {
   send({ type: 'libraryUpdate', library });
 }
 

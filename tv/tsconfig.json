@@ -10,8 +10,10 @@
     "jsx": "react-jsx",
     "strict": true,
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../shared/*"],
+      "react": ["./node_modules/@types/react"],
+      "react-dom": ["./node_modules/@types/react-dom"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "../shared"]
 }

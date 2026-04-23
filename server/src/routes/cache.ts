@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { songQueries, CachedSong } from '../db';
-import { publish } from '../library';
+import { publish, markDownloading, markDone } from '../library';
 
 const router = Router();
 
@@ -135,6 +135,13 @@ router.post('/:videoId', (req: Request, res: Response) => {
     return;
   }
 
+  markDownloading({
+    videoId,
+    title,
+    channel,
+    thumbnail: thumbnailUrl ?? '',
+  });
+
   const videoDir = path.join(cacheDir, videoId);
   if (!fs.existsSync(videoDir)) {
     fs.mkdirSync(videoDir, { recursive: true });
@@ -150,6 +157,7 @@ router.post('/:videoId', (req: Request, res: Response) => {
 
   const timeout = setTimeout(() => {
     ytdlp.kill();
+    markDone(videoId);
     sendEvent({ stage: 'error', message: 'Download timed out' });
     res.end();
   }, 60000);
@@ -171,6 +179,7 @@ router.post('/:videoId', (req: Request, res: Response) => {
     clearTimeout(timeout);
 
     if (code !== 0 || !fs.existsSync(outputPath)) {
+      markDone(videoId);
       sendEvent({ stage: 'error', message: 'Download failed' });
       res.end();
       return;
@@ -189,6 +198,7 @@ router.post('/:videoId', (req: Request, res: Response) => {
     };
 
     songQueries.insert.run(song);
+    markDone(videoId);
     publish();
     sendEvent({ stage: 'done', song });
     res.end();
