@@ -3,8 +3,12 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
-    "install:all": "npm install && npm install --prefix client && npm install --prefix server"
+    "dev:tv": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix tv\"",
+    "dev:remote": "concurrently \"npm run dev --prefix state-service\" \"npm run dev --prefix remote\"",
+    "build:tv": "npm run build --prefix tv",
+    "build:remote": "npm run build --prefix remote",
+    "build": "npm run build:tv && npm run build:remote",
+    "install:all": "npm install && npm install --prefix server && npm install --prefix state-service && npm install --prefix tv && npm install --prefix remote"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

@@ -1,10 +1,9 @@
 apiVersion: apps/v1
-kind: StatefulSet
+kind: Deployment
 metadata:
   name: karaoke
   namespace: karaoke
 spec:
-  serviceName: karaoke
   replicas: 1
   selector:
     matchLabels:
@@ -16,7 +15,7 @@ spec:
     spec:
       containers:
         - name: karaoke
-          image: docker.io/bevdev1/karaoke:0.2
+          image: docker.io/bevdev1/karaoke-state:0.1
           imagePullPolicy: Always
           ports:
             - containerPort: 80
@@ -27,23 +26,15 @@ spec:
                 secretKeyRef:
                   name: karaoke-secret
                   key: YOUTUBE_API_KEY
-            - name: CLIENT_ORIGIN
-              valueFrom:
-                secretKeyRef:
-                  name: karaoke-secret
-                  key: CLIENT_ORIGIN
             - name: PORT
               value: "80"
-          volumeMounts:
-            - name: cache
-              mountPath: /app/server/cache
           resources:
             requests:
-              cpu: 200m
-              memory: 256Mi
+              cpu: 100m
+              memory: 128Mi
             limits:
-              cpu: "1"
-              memory: 512Mi
+              cpu: "500m"
+              memory: 256Mi
           readinessProbe:
             httpGet:
               path: /health
@@ -56,12 +47,3 @@ spec:
               port: 80
             initialDelaySeconds: 10
             periodSeconds: 30
-  volumeClaimTemplates:
-    - metadata:
-        name: cache
-      spec:
-        accessModes: ["ReadWriteOnce"]
-        storageClassName: oci-bv
-        resources:
-          requests:
-            storage: 50Gi
