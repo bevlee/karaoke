@@ -8,9 +8,10 @@ RUN npm run build
 
 # Stage 2: Build server
 FROM node:20-slim AS server-build
+RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/server
 COPY server/package*.json ./
-RUN npm ci
+RUN npm ci --build-from-source
 COPY server/ ./
 RUN npm run build
 
