@@ -1,67 +1,198 @@
-# Karaoke App
+# Karaoke
 
-A local karaoke app. Search YouTube, pick a song — video plays muted via YouTube IFrame while audio is extracted server-side via yt-dlp and pitch-shifted in real time using Tone.js.
+Two-service karaoke app. Phones control the queue via a hosted Remote UI; a Mac plays the video + pitch-shifted audio locally.
+
+```
+OKE (always-on)               Mac (run on party night)
+─────────────────             ─────────────────────────
+state-service                 server (Express, 127.0.0.1)
+ • WebSocket hub               • yt-dlp download + cache
+ • /api/search (YT proxy)      • Audio streaming
+ • Serves Remote SPA           • Serves TV SPA → browser
+```
+
+Remote: `https://karaoke.beta.bevsoft.com` (phones open this in browser)  
+TV: `http://localhost:3002` (Mac opens this, cast to TV via HDMI/AirPlay)
+
+---
 
 ## Prerequisites
 
-### 1. YouTube Data API v3 Key
+| Tool | Install |
+|------|---------|
+| Node 20+ | `brew install node` |
+| Docker | [docker.com](https://docs.docker.com/desktop/mac/install/) |
+| kubectl | `brew install kubectl` |
+| yt-dlp | `brew install yt-dlp` |
+| ffmpeg | `brew install ffmpeg` |
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a project → Enable **YouTube Data API v3**
-3. Go to **Credentials** → **Create Credentials** → **API key**
-4. Copy the key
+You also need a **YouTube Data API v3** key:
+1. [Google Cloud Console](https://console.cloud.google.com/) → Create project → Enable **YouTube Data API v3**
+2. Credentials → Create Credentials → API key
 
-### 2. yt-dlp
+---
 
-```bash
-brew install yt-dlp
-# or
-pip install yt-dlp
+## Repo layout
+
+```
+karaoke/
+├── shared/          Types + WS hooks shared between tv/ and remote/
+├── tv/              TV frontend (Vite → builds into server/public/)
+├── remote/          Remote frontend (Vite → builds into state-service/public/)
+├── server/          Mac app: Express + yt-dlp + WS client to state service
+├── state-service/   OKE app: Express + WebSocket hub + search proxy
+└── k8s/             Kubernetes manifests
 ```
 
-### 3. Node.js 18+
+---
 
-## Setup
+## Development
+
+Install all dependencies once:
 
 ```bash
-cd karaoke
 npm run install:all
 ```
 
-Create `server/.env`:
+### Run everything locally
 
+**Terminal 1 — state service + Remote UI:**
+```bash
+npm run dev:remote
+# state-service on :3001, Remote Vite dev server on :5174
+```
+
+**Terminal 2 — Mac server + TV UI:**
+```bash
+# Create server/.env first (see below)
+npm run dev:tv
+# server on :3002, TV Vite dev server on :5173
+```
+
+Point the TV at the local state service by setting in `tv/.env.local`:
+```
+VITE_STATE_SERVICE_WS_URL=ws://localhost:3001
+```
+(Without this the TV dev server falls back to `window.location`, which is wrong in dev.)
+
+Create `server/.env`:
 ```
 YOUTUBE_API_KEY=your_key_here
 PORT=3002
+STATE_SERVICE_URL=ws://localhost:3001
 ```
 
-## Running
+---
+
+## Deploying the state service to OKE
+
+The state service runs on OKE permanently. Deploy it whenever you change `state-service/` or `remote/`.
+
+### 1. Build and push the image
+
+The Dockerfile is at `state-service/Dockerfile`. It must be built from the **repo root** so it can copy `shared/` and `remote/`:
 
 ```bash
-npm run dev
+# From repo root
+docker build -t bevdev1/karaoke-state:0.3 -f state-service/Dockerfile .
+docker push bevdev1/karaoke-state:0.3
 ```
 
-- Frontend: http://localhost:5173
-- Backend: http://localhost:3002
+Bump the tag in [k8s/deployment.yaml](k8s/deployment.yaml):
+```yaml
+image: docker.io/bevdev1/karaoke-state:0.3
+```
 
-## How It Works
+### 2. Apply manifests
 
-1. **Search** — frontend calls `/api/search` which proxies the YouTube Data API v3 (keeps your key server-side)
-2. **Select a song** — YouTube IFrame loads muted; server runs `yt-dlp --get-url` to extract a direct audio stream URL
-3. **Audio** — Tone.js fetches the audio buffer and routes it through a `PitchShift` node to your speakers
-4. **Sync** — YouTube IFrame `onStateChange` events (play/pause/end) mirror to the Web Audio playback
-5. **Pitch** — real-time shifting from −12 to +12 semitones, no reloading required
+First deploy (or after changing secrets):
+```bash
+kubectl apply -f k8s/namespace.yaml
+kubectl apply -f k8s/secret.yaml        # see Secrets section below
+kubectl apply -f k8s/cluster-issuer.yaml
+kubectl apply -f k8s/
+```
 
-## Pitch Controls
+Rolling redeploy only:
+```bash
+kubectl apply -f k8s/deployment.yaml
+kubectl rollout status -n karaoke deployment/karaoke
+```
 
-| Control | Action |
-|---------|--------|
-| Slider | Continuously shift pitch −12 to +12 semitones |
-| − / + buttons | Step by 1 semitone |
-| Reset | Return to 0 (original pitch) |
+### 3. Smoke test
+
+```bash
+curl https://karaoke.beta.bevsoft.com/health
+curl "https://karaoke.beta.bevsoft.com/api/search?q=test"
+# Open https://karaoke.beta.bevsoft.com on a phone
+```
+
+### Secrets
+
+`k8s/secret.yaml` is not committed. Create it once:
+
+```bash
+kubectl create secret generic karaoke-secret \
+  --namespace karaoke \
+  --from-literal=YOUTUBE_API_KEY=your_key_here \
+  --dry-run=client -o yaml > k8s/secret.yaml
+
+kubectl apply -f k8s/secret.yaml
+```
+
+---
+
+## Running the Mac app (party night)
+
+### 1. Build the TV frontend (once, or after TV changes)
+
+```bash
+npm run build:tv
+# Outputs to server/public/ with wss://karaoke.beta.bevsoft.com hardcoded
+# (via tv/.env.production)
+```
+
+### 2. Build the Mac server
+
+```bash
+npm run build:server
+```
+
+### 3. Start
+
+```bash
+npm start
+# Starts server on http://127.0.0.1:3002 and opens the TV tab in your browser
+# Cast that tab to your TV via HDMI or AirPlay
+```
+
+The Mac connects to `wss://karaoke.beta.bevsoft.com` automatically. Phones on any network open that URL and can immediately queue songs.
+
+To override the state service URL (e.g. local testing):
+```bash
+STATE_SERVICE_URL=ws://localhost:3001 npm start
+```
+
+---
+
+## How it works
+
+1. **Phone searches** → Remote calls `/api/search` on the state service (YouTube Data API v3, key stays server-side)
+2. **Phone queues a song** → `addToQueue` WebSocket message → state service broadcasts to all clients including Mac
+3. **Mac downloads** → wsClient sees the new queue item, POSTs to its own `/api/cache/:videoId`, yt-dlp downloads audio to disk
+4. **Mac plays** → TV view loads audio from local Express, routes through Tone.js `PitchShift` node, YouTube IFrame plays video muted in sync
+5. **Phone adjusts pitch** → `setPitch` message → state service broadcasts `pitchChange` → Mac TV applies in real time
+6. **Library sync** → when download completes, Mac pushes a `libraryUpdate` to the state service which broadcasts it; phones see the Downloaded tab update
+
+---
 
 ## Troubleshooting
 
-- **"Failed to extract audio URL"** — make sure `yt-dlp` is installed and up to date (`yt-dlp -U`)
-- **"YouTube API key not configured"** — check `server/.env` exists with a valid key
-- **No audio** — click somewhere on the page first; browsers require a user gesture before Web Audio starts
+| Symptom | Fix |
+|---------|-----|
+| `yt-dlp not found` | `brew install yt-dlp` then restart the Mac server |
+| `yt-dlp` errors / blocked | `yt-dlp -U` to update |
+| No audio on TV | Click the TV tab first — browsers require a user gesture before Web Audio starts |
+| Remote shows "Disconnected" | Check state service is running: `kubectl get pods -n karaoke` |
+| Mac not connecting to state service | Check `STATE_SERVICE_URL` env var and that `wss://karaoke.beta.bevsoft.com` is reachable |
+| Songs not downloading on Mac | Check Mac server logs for wsClient errors; verify yt-dlp works: `yt-dlp --version` |
