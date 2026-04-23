@@ -3,11 +3,12 @@ kind: Ingress
 metadata:
   name: karaoke
   namespace: karaoke
-  annotations:
-    traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
+  tls:
+    - hosts:
+        - karaoke.beta.bevsoft.com
+      secretName: bevsoft-wildcard-tls
   rules:
     - host: karaoke.beta.bevsoft.com
       http:
