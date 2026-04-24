@@ -23,7 +23,7 @@ COPY --from=state-build /app/state-service/dist ./state-service/dist
 COPY --from=state-build /app/state-service/node_modules ./state-service/node_modules
 COPY state-service/package.json ./state-service/
 
-COPY --from=remote-build /app/remote/dist ./state-service/public
+COPY --from=remote-build /app/state-service/public ./state-service/public
 
 EXPOSE 3001
 
