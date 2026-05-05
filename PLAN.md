@@ -11,7 +11,7 @@ It all runs on OKE in one pod ([k8s/statefulset.yaml](k8s/statefulset.yaml)), so
 
 **Target: two deployable apps, two frontends, one small shared folder.**
 
-- **State service** — tiny, always-on, on OKE at `karaoke.beta.bevsoft.com`. Holds queue + library snapshot, fans out via WS, proxies YouTube search. Serves the **Remote** SPA (search, queue, downloaded library, pitch, skip). No media, no disk.
+- **State service** — tiny, always-on, on OKE at `karaoke.bevsoft.com`. Holds queue + library snapshot, fans out via WS, proxies YouTube search. Serves the **Remote** SPA (search, queue, downloaded library, pitch, skip). No media, no disk.
 - **Mac app** — the existing monolith minus state/search. Express + the **TV** SPA (audio engine, YouTube iframe, cast-to-TV display). Adds a WS client that connects out to the state service. Owns all media: yt-dlp, SQLite, audio streaming. Binds to `127.0.0.1` only.
 - **Frontends are split.** The Remote and TV are separate Vite apps with their own bundles, dependencies, and build outputs — they share only a small `shared/` folder for types and the two WS hooks. The TV drags in Tone.js + YouTube iframe (big); the Remote doesn't.
 
@@ -110,7 +110,7 @@ karaoke/
 **1. Move files.**
 - [server/src/ws.ts](server/src/ws.ts) → `state-service/src/ws.ts`. Extend with library-snapshot logic (see WS Protocol).
 - [server/src/routes/search.ts](server/src/routes/search.ts) → `state-service/src/routes/search.ts`. Unchanged.
-- `state-service/src/index.ts` = new, wires search + WS + `/health` + static SPA serving (so phones hitting `karaoke.beta.bevsoft.com` get the Remote view).
+- `state-service/src/index.ts` = new, wires search + WS + `/health` + static SPA serving (so phones hitting `karaoke.bevsoft.com` get the Remote view).
 
 **2. Distinguish Mac from Remotes on the WS.** The Mac needs to be identifiable so the service knows where to relay `requestDownload` and which socket's `libraryUpdate` to trust. Simplest: first message after connect is `{ type: 'hello', role: 'mac' | 'remote' }`. Default to `remote` if unspecified.
 
@@ -122,7 +122,7 @@ karaoke/
 
 **1. Remove the embedded WS server.** Delete the `setupWebSocket(server)` call in [server/src/index.ts:52](server/src/index.ts#L52). The Mac is no longer a WS server; it's a WS client.
 
-**2. Add `server/src/wsClient.ts`.** Opens a WebSocket to the state service (`STATE_SERVICE_URL`, default `wss://karaoke.beta.bevsoft.com`). On connect, sends `{ type: 'hello', role: 'mac' }`, then the current library snapshot. Receives `state` broadcasts and uses them to trigger downloads for queued songs that aren't cached. Reconnects on close (same 2s retry pattern as [useKaraokeSync.ts:53](client/src/hooks/useKaraokeSync.ts#L53)).
+**2. Add `server/src/wsClient.ts`.** Opens a WebSocket to the state service (`STATE_SERVICE_URL`, default `wss://karaoke.bevsoft.com`). On connect, sends `{ type: 'hello', role: 'mac' }`, then the current library snapshot. Receives `state` broadcasts and uses them to trigger downloads for queued songs that aren't cached. Reconnects on close (same 2s retry pattern as [useKaraokeSync.ts:53](client/src/hooks/useKaraokeSync.ts#L53)).
 
 **3. Add `server/src/library.ts`.** Small module that reads current SQLite rows as `LibrarySong[]` (videoId, title, channel, thumbnail, status). Exposes `getSnapshot()` and `publish()` — the latter called after any download completes or song is deleted, pushing `libraryUpdate` via the WS client. Debounce publish by ~500ms so a burst of completed downloads coalesces into one broadcast. Sizes are tiny (few KB even for hundreds of songs), so no delta protocol needed.
 
@@ -141,7 +141,7 @@ karaoke/
 Contains only what both apps need:
 
 - `types.ts` — `VideoResult`, `LibrarySong`, and the full set of `WSMessage` types (client→server and server→client). This replaces the type duplication that would otherwise show up in both `tv/` and `remote/`, and ideally is also consumed by `state-service/` via its own tsconfig alias so the wire format has a single source of truth. The Mac's `server/` can pull the same types through another alias — keeps the four moving parts (remote ↔ state, mac ↔ state) honest.
-- `hooks/useKaraokeSync.ts` — lifted from [client/src/hooks/useKaraokeSync.ts](client/src/hooks/useKaraokeSync.ts). One change: target URL is a parameter or env-resolved, not hardcoded to `window.location.hostname`. The Remote passes `window.location`; the TV passes `import.meta.env.VITE_STATE_SERVICE_WS_URL` (default `wss://karaoke.beta.bevsoft.com`).
+- `hooks/useKaraokeSync.ts` — lifted from [client/src/hooks/useKaraokeSync.ts](client/src/hooks/useKaraokeSync.ts). One change: target URL is a parameter or env-resolved, not hardcoded to `window.location.hostname`. The Remote passes `window.location`; the TV passes `import.meta.env.VITE_STATE_SERVICE_WS_URL` (default `wss://karaoke.bevsoft.com`).
 - `hooks/useLibrary.ts` — new. Thin wrapper over the shared WS connection exposing `{ library: LibrarySong[], requestDownload(video) }`.
 
 ### `tv/`
@@ -231,7 +231,7 @@ Queue add/delete/reorder/skip already exist — no changes; they satisfy "Remote
 
 **3. Image.** New tag `bevdev1/karaoke-state:0.1`, built from `state-service/Dockerfile`.
 
-**4. Ingress/Service.** Unchanged. Still `karaoke.beta.bevsoft.com` → service → pod:80.
+**4. Ingress/Service.** Unchanged. Still `karaoke.bevsoft.com` → service → pod:80.
 
 ## Critical Files
 
@@ -252,7 +252,7 @@ Queue add/delete/reorder/skip already exist — no changes; they satisfy "Remote
 
 2. **Mac app locally against local state service:** `STATE_SERVICE_URL=ws://localhost:3002 npm run dev` in `server/`. Confirm on Mac startup: wsClient connects, sends `hello` + initial library. Queue a song via the Remote tab → Mac logs download start → `libraryUpdate` arrives → Remote's Downloaded tab updates.
 
-3. **End-to-end on the Mac with OKE state service:** deploy state service, point Mac at `wss://karaoke.beta.bevsoft.com`. Open TV view at `http://localhost:3002/tv`. Queue a song from phone on `https://karaoke.beta.bevsoft.com`. Confirm audio+video play, pitch/skip work, queue updates propagate to both.
+3. **End-to-end on the Mac with OKE state service:** deploy state service, point Mac at `wss://karaoke.bevsoft.com`. Open TV view at `http://localhost:3002/tv`. Queue a song from phone on `https://karaoke.bevsoft.com`. Confirm audio+video play, pitch/skip work, queue updates propagate to both.
 
 4. **Security check:** from another device on the same LAN, try `curl http://<mac-ip>:3002/api/audio/stream` — should fail to connect (Express bound to 127.0.0.1).
 
@@ -260,7 +260,7 @@ Queue add/delete/reorder/skip already exist — no changes; they satisfy "Remote
 
 ## Out of Scope
 
-- Auth on the state service. `karaoke.beta.bevsoft.com` is currently open; shared secret is a follow-up.
+- Auth on the state service. `karaoke.bevsoft.com` is currently open; shared secret is a follow-up.
 - Persisting the queue across state-service restarts. Keep in-memory.
 - Library deltas. Full snapshot with debounce is fine at expected sizes.
 - Auto-launch of the Mac app on login. Manual `npm run start` is the documented recipe.

@@ -6,7 +6,7 @@ The Mac-local server is not deployed to the cluster — it runs on your Mac and 
 ## Architecture
 
 ```
-Phone/Browser → karaoke.beta.bevsoft.com → state-service (OKE)
+Phone/Browser → karaoke.bevsoft.com → state-service (OKE)
                                                    ↕ wss
                                             Mac (127.0.0.1 only)
 ```
@@ -63,7 +63,7 @@ kubectl logs -n karaoke -l app=karaoke -f
 Set `STATE_SERVICE_URL` when running the Mac server:
 
 ```bash
-STATE_SERVICE_URL=wss://karaoke.beta.bevsoft.com npm run dev --prefix server
+STATE_SERVICE_URL=wss://karaoke.bevsoft.com npm run dev --prefix server
 ```
 
 The Mac server connects outbound to the state-service on startup and sends `role: 'mac'`.

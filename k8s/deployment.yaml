@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: karaoke
-          image: docker.io/bevdev1/karaoke-state:0.1
+          image: docker.io/bevdev1/karaoke-state:0.3
           imagePullPolicy: Always
           ports:
             - containerPort: 80

@@ -8,7 +8,7 @@ interface QueueItem {
   thumbnail: string;
 }
 
-const STATE_SERVICE_URL = process.env.STATE_SERVICE_URL || 'wss://karaoke.beta.bevsoft.com';
+const STATE_SERVICE_URL = process.env.STATE_SERVICE_URL || 'wss://karaoke.bevsoft.com';
 const LOCAL_PORT = process.env.PORT || 3002;
 
 let ws: WebSocket | null = null;

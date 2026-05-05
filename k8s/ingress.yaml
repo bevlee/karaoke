@@ -7,10 +7,10 @@ spec:
   ingressClassName: traefik
   tls:
     - hosts:
-        - karaoke.beta.bevsoft.com
+        - karaoke.bevsoft.com
       secretName: bevsoft-wildcard-tls
   rules:
-    - host: karaoke.beta.bevsoft.com
+    - host: karaoke.bevsoft.com
       http:
         paths:
           - path: /

@@ -11,7 +11,7 @@ state-service                 server (Express, 127.0.0.1)
  • Serves Remote SPA           • Serves TV SPA → browser
 ```
 
-Remote: `https://karaoke.beta.bevsoft.com` (phones open this in browser)  
+Remote: `https://karaoke.bevsoft.com` (phones open this in browser)  
 TV: `http://localhost:3002` (Mac opens this, cast to TV via HDMI/AirPlay)
 
 ---
@@ -153,9 +153,9 @@ kubectl rollout status -n karaoke deployment/karaoke
 ### 3. Smoke test
 
 ```bash
-curl https://karaoke.beta.bevsoft.com/health
-curl "https://karaoke.beta.bevsoft.com/api/search?q=test"
-# Open https://karaoke.beta.bevsoft.com on a phone
+curl https://karaoke.bevsoft.com/health
+curl "https://karaoke.bevsoft.com/api/search?q=test"
+# Open https://karaoke.bevsoft.com on a phone
 ```
 
 ### Secrets
@@ -179,7 +179,7 @@ kubectl apply -f k8s/secret.yaml
 
 ```bash
 npm run build:tv
-# Outputs to server/public/ with wss://karaoke.beta.bevsoft.com hardcoded
+# Outputs to server/public/ with wss://karaoke.bevsoft.com hardcoded
 # (via tv/.env.production)
 ```
 
@@ -197,7 +197,7 @@ npm start
 # Cast that tab to your TV via HDMI or AirPlay
 ```
 
-The Mac connects to `wss://karaoke.beta.bevsoft.com` automatically. Phones on any network open that URL and can immediately queue songs.
+The Mac connects to `wss://karaoke.bevsoft.com` automatically. Phones on any network open that URL and can immediately queue songs.
 
 To override the state service URL (e.g. local testing):
 ```bash
@@ -225,5 +225,5 @@ STATE_SERVICE_URL=ws://localhost:3001 npm start
 | `yt-dlp` errors / blocked | `yt-dlp -U` to update |
 | No audio on TV | Click the TV tab first — browsers require a user gesture before Web Audio starts |
 | Remote shows "Disconnected" | Check state service is running: `kubectl get pods -n karaoke` |
-| Mac not connecting to state service | Check `STATE_SERVICE_URL` env var and that `wss://karaoke.beta.bevsoft.com` is reachable |
+| Mac not connecting to state service | Check `STATE_SERVICE_URL` env var and that `wss://karaoke.bevsoft.com` is reachable |
 | Songs not downloading on Mac | Check Mac server logs for wsClient errors; verify yt-dlp works: `yt-dlp --version` |
