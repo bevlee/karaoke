@@ -4,6 +4,7 @@ server/public/
 server/.env
 state-service/dist/
 state-service/public/
+state-service/data/
 state-service/.env
 tv/dist/
 remote/dist/
