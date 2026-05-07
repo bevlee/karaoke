@@ -117,14 +117,14 @@ router.post('/:videoId', (req: Request, res: Response) => {
     return;
   }
 
-  // Set up SSE for progress
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-  res.flushHeaders();
+  // Respond immediately — download happens in background
+  res.status(202).json({ status: 'downloading', videoId });
 
   const sendEvent = (data: object) => {
-    res.write(`data: ${JSON.stringify(data)}\n\n`);
+    // No-op: response already sent, log instead
+    const event = data as any;
+    if (event.stage === 'error') console.error(`[cache] ${videoId}: ${event.message}`);
+    else if (event.stage === 'done') console.log(`[cache] ${videoId}: download complete`);
   };
 
   try {
@@ -155,17 +155,18 @@ router.post('/:videoId', (req: Request, res: Response) => {
     ytUrl,
   ]);
 
-  const timeout = setTimeout(() => {
-    ytdlp.kill();
-    markDone(videoId);
-    sendEvent({ stage: 'error', message: 'Download timed out' });
-    res.end();
-  }, 60000);
+  let downloadDone = false;
 
-  req.on('close', () => {
-    ytdlp.kill();
-    clearTimeout(timeout);
-  });
+  const timeout = setTimeout(() => {
+    if (!downloadDone) {
+      ytdlp.kill();
+      markDone(videoId);
+      sendEvent({ stage: 'error', message: 'Download timed out' });
+      res.end();
+    }
+  }, 300000);
+
+  // No req.on('close') — response was already sent, let yt-dlp run to completion
 
   ytdlp.stderr.on('data', (data: Buffer) => {
     const text = data.toString();
@@ -176,7 +177,9 @@ router.post('/:videoId', (req: Request, res: Response) => {
   });
 
   ytdlp.on('close', (code) => {
+    downloadDone = true;
     clearTimeout(timeout);
+    console.log(`[cache] yt-dlp exited with code ${code} for ${videoId}, file exists: ${fs.existsSync(outputPath)}`);
 
     if (code !== 0 || !fs.existsSync(outputPath)) {
       markDone(videoId);

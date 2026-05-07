@@ -36,12 +36,8 @@ async function triggerCacheDownload(video: QueueItem): Promise<void> {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title: video.title, channel: video.channel, thumbnailUrl: video.thumbnail }),
     });
-    if (res.body) {
-      const reader = res.body.getReader();
-      while (true) {
-        const { done } = await reader.read();
-        if (done) break;
-      }
+    if (!res.ok) {
+      console.error(`[wsClient] Cache POST failed for ${video.videoId}: ${res.status}`);
     }
   } catch (err) {
     console.error(`[wsClient] Download trigger failed for ${video.videoId}:`, err);
@@ -63,8 +59,10 @@ function handleMessage(raw: string) {
       const queue = (msg.queue as QueueItem[]) ?? [];
       const snapshot = getSnapshot();
       const cachedIds = new Set(snapshot.map(s => s.videoId));
+      console.log(`[wsClient] state received: ${queue.length} queued, ${snapshot.length} cached`);
       for (const video of queue) {
         if (!cachedIds.has(video.videoId)) {
+          console.log(`[wsClient] triggering download for ${video.videoId}`);
           void triggerCacheDownload(video);
         }
       }

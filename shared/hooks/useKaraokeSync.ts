@@ -5,10 +5,11 @@ export interface KaraokeState {
   queue: VideoResult[];
   currentIndex: number;
   pitch: number;
+  history: VideoResult[];
 }
 
 type ServerMessage =
-  | { type: 'state'; queue: VideoResult[]; currentIndex: number; pitch: number }
+  | { type: 'state'; queue: VideoResult[]; currentIndex: number; pitch: number; history: VideoResult[] }
   | { type: 'songEnded' }
   | { type: 'playbackCommand'; command: 'play' | 'pause' }
   | { type: 'pitchChange'; semitones: number }
@@ -19,6 +20,7 @@ export interface KaraokeSync {
   library: LibrarySong[];
   addToQueue: (video: VideoResult) => void;
   removeFromQueue: (index: number) => void;
+  removeFromHistory: (index: number) => void;
   reorder: (fromIndex: number, toIndex: number) => void;
   skip: () => void;
   sendPlaybackCommand: (command: 'play' | 'pause') => void;
@@ -35,6 +37,7 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
     queue: [],
     currentIndex: -1,
     pitch: 0,
+    history: [],
   });
   const [library, setLibrary] = useState<LibrarySong[]>([]);
   const [connected, setConnected] = useState(false);
@@ -61,7 +64,12 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
         const msg: ServerMessage = JSON.parse(event.data);
         switch (msg.type) {
           case 'state':
-            setState({ queue: msg.queue, currentIndex: msg.currentIndex, pitch: msg.pitch });
+            setState({
+              queue: msg.queue,
+              currentIndex: msg.currentIndex,
+              pitch: msg.pitch,
+              history: msg.history ?? [],
+            });
             break;
           case 'songEnded':
             songEndedRef.current?.();
@@ -91,6 +99,7 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
 
   const addToQueue = useCallback((video: VideoResult) => send({ type: 'addToQueue', video }), [send]);
   const removeFromQueue = useCallback((index: number) => send({ type: 'removeFromQueue', index }), [send]);
+  const removeFromHistory = useCallback((index: number) => send({ type: 'removeFromHistory', index }), [send]);
   const reorder = useCallback((from: number, to: number) => send({ type: 'reorder', fromIndex: from, toIndex: to }), [send]);
   const skip = useCallback(() => send({ type: 'skip' }), [send]);
   const sendPlaybackCommand = useCallback((command: 'play' | 'pause') => send({ type: 'playbackCommand', command }), [send]);
@@ -101,7 +110,7 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
   const onPitchChange = useCallback((cb: (semitones: number) => void) => { pitchChangeRef.current = cb; }, []);
 
   return {
-    state, library, addToQueue, removeFromQueue, reorder, skip,
+    state, library, addToQueue, removeFromQueue, removeFromHistory, reorder, skip,
     sendPlaybackCommand, setPitch, requestDownload,
     onSongEnded, onPlaybackCommand, onPitchChange, connected,
   };

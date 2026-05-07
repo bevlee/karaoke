@@ -16,9 +16,9 @@ export default function RemoteView() {
   const [results, setResults] = useState<VideoResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'search' | 'queue' | 'library'>('search');
+  const [tab, setTab] = useState<'search' | 'queue' | 'library' | 'history'>('search');
 
-  const { queue, currentIndex, pitch } = sync.state;
+  const { queue, currentIndex, pitch, history } = sync.state;
   const currentVideo = currentIndex >= 0 ? queue[currentIndex] : null;
   const library = sync.library;
 
@@ -62,7 +62,7 @@ export default function RemoteView() {
         </div>
 
         <div className="flex gap-1 bg-gray-800 rounded-lg p-1 mt-3">
-          {(['search', 'queue', 'library'] as const).map(t => (
+          {(['search', 'queue', 'library', 'history'] as const).map(t => (
             <button
               key={t}
               onClick={() => setTab(t)}
@@ -70,7 +70,13 @@ export default function RemoteView() {
                 tab === t ? 'bg-purple-600 text-white' : 'text-gray-400 hover:text-white'
               }`}
             >
-              {t === 'queue' ? `Queue (${queue.length})` : t === 'library' ? `Downloaded (${library.length})` : 'Search'}
+              {t === 'queue'
+                ? `Queue (${queue.length})`
+                : t === 'library'
+                ? `Downloaded (${library.length})`
+                : t === 'history'
+                ? `History (${history.length})`
+                : 'Search'}
             </button>
           ))}
         </div>
@@ -98,7 +104,7 @@ export default function RemoteView() {
             </button>
             <button
               onClick={() => sync.skip()}
-              disabled={currentIndex >= queue.length - 1}
+              disabled={currentIndex < 0}
               className="bg-gray-700 hover:bg-gray-600 disabled:opacity-30 text-white px-5 py-2 rounded-lg font-semibold transition-colors"
             >
               Skip
@@ -194,8 +200,6 @@ export default function RemoteView() {
                   className={`flex items-center gap-3 rounded-xl p-3 ${
                     index === currentIndex
                       ? 'bg-purple-900/40 border border-purple-500/50'
-                      : index < currentIndex
-                      ? 'bg-gray-900 opacity-40'
                       : 'bg-gray-800'
                   }`}
                 >
@@ -269,6 +273,44 @@ export default function RemoteView() {
                     {song.status === 'cached' ? 'Cached' : 'Downloading...'}
                   </span>
                 </button>
+              ))
+            )}
+          </div>
+        )}
+
+        {tab === 'history' && (
+          <div className="p-4 space-y-2">
+            {history.length === 0 ? (
+              <p className="text-gray-500 text-center py-8">No played songs yet.</p>
+            ) : (
+              history.map((video, index) => (
+                <div
+                  key={`${video.videoId}-${index}`}
+                  className="flex items-center gap-3 bg-gray-800 rounded-xl p-3"
+                >
+                  <button
+                    onClick={() => handleAdd(video)}
+                    className="flex-1 flex items-center gap-3 hover:opacity-80 transition-opacity text-left min-w-0"
+                  >
+                    <img
+                      src={video.thumbnail}
+                      alt={video.title}
+                      className="w-20 h-12 object-cover rounded flex-shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-white text-sm font-medium line-clamp-2">{video.title}</p>
+                      <p className="text-gray-400 text-xs truncate">{video.channel}</p>
+                    </div>
+                    <span className="text-gray-500 text-xs flex-shrink-0">+ Queue</span>
+                  </button>
+                  <button
+                    onClick={() => sync.removeFromHistory(index)}
+                    className="text-gray-500 hover:text-red-400 text-lg px-2 flex-shrink-0"
+                    aria-label="Remove from history"
+                  >
+                    ×
+                  </button>
+                </div>
               ))
             )}
           </div>

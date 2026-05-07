@@ -30,7 +30,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/audio', audioRouter);
 app.use('/api/cache', cacheRouter);
 
-const publicPath = path.join(__dirname, '../../public');
+const publicPath = path.join(__dirname, '../public');
 app.use(express.static(publicPath));
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) return next();
@@ -38,6 +38,11 @@ app.get('*', (req, res, next) => {
 });
 
 const server = createServer(app);
+
+app.use((err: any, _req: any, res: any, _next: any) => {
+  console.error('[error] Unhandled error:', err);
+  res.status(500).json({ error: err.message || 'Internal server error' });
+});
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`Mac server running on http://127.0.0.1:${PORT}`);

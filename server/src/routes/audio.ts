@@ -29,9 +29,17 @@ router.get('/stream', async (req: Request, res: Response) => {
     return;
   }
 
+  console.log(`[audio] Streaming ${videoId}`);
+
   // Check cache first
-  const cached = songQueries.getById.get(videoId);
+  let cached;
+  try {
+    cached = songQueries.getById.get(videoId);
+  } catch (err) {
+    cached = null;
+  }
   if (cached && fs.existsSync(cached.filePath)) {
+    console.log(`[audio] Serving from cache: ${cached.filePath}`);
     const stat = fs.statSync(cached.filePath);
     res.writeHead(200, {
       'Content-Length': stat.size,
@@ -41,9 +49,12 @@ router.get('/stream', async (req: Request, res: Response) => {
     return;
   }
 
+  console.log(`[audio] Not in cache, streaming via yt-dlp`);
+
   try {
     if (!ytDlpBin) ytDlpBin = findYtDlp();
   } catch (err: any) {
+    console.error(`[audio] yt-dlp error: ${err.message}`);
     res.status(500).json({ error: err.message });
     return;
   }
@@ -67,12 +78,14 @@ router.get('/stream', async (req: Request, res: Response) => {
     res.write(data);
   });
 
-  ytdlp.stderr.on('data', () => {
+  ytdlp.stderr.on('data', (data: Buffer) => {
     // yt-dlp prints progress to stderr, ignore it
+    console.log(`[yt-dlp stderr] ${data.toString().trim()}`);
   });
 
   ytdlp.on('close', (code) => {
     if (!headersSent && code !== 0) {
+      console.error(`[audio] yt-dlp failed with code ${code}`);
       res.status(500).json({ error: 'Failed to stream audio' });
       return;
     }

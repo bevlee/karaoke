@@ -1,5 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Server } from 'http';
+import fs from 'fs';
+import path from 'path';
 
 interface QueueItem {
   videoId: string;
@@ -20,6 +22,7 @@ type WSMessage =
   | { type: 'hello'; role: 'mac' | 'remote' }
   | { type: 'addToQueue'; video: QueueItem }
   | { type: 'removeFromQueue'; index: number }
+  | { type: 'removeFromHistory'; index: number }
   | { type: 'reorder'; fromIndex: number; toIndex: number }
   | { type: 'skip' }
   | { type: 'playbackCommand'; command: 'play' | 'pause' }
@@ -28,9 +31,44 @@ type WSMessage =
   | { type: 'libraryUpdate'; library: LibrarySong[] }
   | { type: 'requestDownload'; video: QueueItem };
 
+const HISTORY_LIMIT = 50;
+const HISTORY_FILE = process.env.HISTORY_FILE
+  ?? path.join(__dirname, '..', 'data', 'history.json');
+
+function loadHistory(): QueueItem[] {
+  try {
+    if (!fs.existsSync(HISTORY_FILE)) return [];
+    const raw = fs.readFileSync(HISTORY_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (e): e is QueueItem =>
+        e && typeof e.videoId === 'string' && typeof e.title === 'string',
+    );
+  } catch (err) {
+    console.error('[ws] failed to load history:', err);
+    return [];
+  }
+}
+
+let saveTimer: NodeJS.Timeout | null = null;
+function scheduleSaveHistory() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(HISTORY_FILE), { recursive: true });
+      fs.writeFileSync(HISTORY_FILE, JSON.stringify(state.history, null, 2));
+    } catch (err) {
+      console.error('[ws] failed to save history:', err);
+    }
+  }, 500);
+}
+
 const state = {
   queue: [] as QueueItem[],
   currentIndex: -1,
+  history: loadHistory(), // most-recent first
 };
 
 let currentPitch = 0;
@@ -54,6 +92,23 @@ function broadcastState() {
 
 function broadcastLibrary() {
   broadcast({ type: 'library', library: librarySnapshot });
+}
+
+// When the queue empties, pick a random cached song from the library so playback
+// keeps going. Returns true if a song was added.
+function autoFillFromCache(): boolean {
+  if (state.queue.length > 0) return false;
+  const cached = librarySnapshot.filter(s => s.status === 'cached');
+  if (cached.length === 0) return false;
+  const pick = cached[Math.floor(Math.random() * cached.length)];
+  state.queue.push({
+    videoId: pick.videoId,
+    title: pick.title,
+    channel: pick.channel,
+    thumbnail: pick.thumbnail,
+  });
+  state.currentIndex = 0;
+  return true;
 }
 
 export function setupWebSocket(server: Server) {
@@ -84,6 +139,11 @@ export function setupWebSocket(server: Server) {
           if (role === 'mac') {
             librarySnapshot = msg.library;
             broadcastLibrary();
+            // A library update may bring the first cached song into existence
+            // while the queue is empty — auto-fill so playback can start.
+            if (autoFillFromCache()) {
+              broadcastState();
+            }
           }
           break;
 
@@ -103,7 +163,18 @@ export function setupWebSocket(server: Server) {
           if (msg.index >= 0 && msg.index < state.queue.length) {
             state.queue.splice(msg.index, 1);
             if (msg.index < state.currentIndex) state.currentIndex--;
-            if (state.queue.length === 0) state.currentIndex = -1;
+            if (state.queue.length === 0) {
+              state.currentIndex = -1;
+              autoFillFromCache();
+            }
+            broadcastState();
+          }
+          break;
+
+        case 'removeFromHistory':
+          if (msg.index >= 0 && msg.index < state.history.length) {
+            state.history.splice(msg.index, 1);
+            scheduleSaveHistory();
             broadcastState();
           }
           break;
@@ -122,7 +193,21 @@ export function setupWebSocket(server: Server) {
         }
 
         case 'skip':
-          if (state.currentIndex < state.queue.length - 1) state.currentIndex++;
+          if (state.currentIndex >= 0 && state.currentIndex < state.queue.length) {
+            const [played] = state.queue.splice(state.currentIndex, 1);
+            state.history.unshift(played);
+            if (state.history.length > HISTORY_LIMIT) {
+              state.history.length = HISTORY_LIMIT;
+            }
+            scheduleSaveHistory();
+            if (state.queue.length === 0) {
+              state.currentIndex = -1;
+              autoFillFromCache();
+            } else if (state.currentIndex >= state.queue.length) {
+              state.currentIndex = state.queue.length - 1;
+            }
+            // else: currentIndex stays the same and now points at the next song
+          }
           broadcastState();
           broadcast({ type: 'songEnded' });
           break;
@@ -134,6 +219,7 @@ export function setupWebSocket(server: Server) {
         case 'setPitch':
           currentPitch = msg.semitones;
           broadcast({ type: 'pitchChange', semitones: msg.semitones });
+          broadcastState();
           break;
 
         case 'getState':
