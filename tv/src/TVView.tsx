@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useKaraokeSync } from '@shared/hooks/useKaraokeSync';
-import { useAudioEngine } from './audio/useAudioEngine';
+import { useAudioEngine, unlockAudio } from './audio/useAudioEngine';
 import type { PreloadedAudio } from './audio/useAudioEngine';
 
 declare global {
@@ -87,18 +87,15 @@ export default function TVView() {
     let cancelled = false;
     audioEngine.preload(nextVideo.videoId).then(preloaded => {
       if (!cancelled) {
-        if (preloadedRef.current && preloadedRef.current.videoId !== nextVideo.videoId) {
-          preloadedRef.current.audio.pitchShift.dispose();
-        }
+        // AudioBuffer has no dispose; replacing the ref is enough — GC handles it.
         preloadedRef.current = { videoId: nextVideo.videoId, audio: preloaded };
-      } else {
-        preloaded.pitchShift.dispose();
       }
     }).catch(() => {});
     return () => { cancelled = true; };
   }, [nextVideo?.videoId, audioEngine]);
 
   useEffect(() => {
+    if (!audioUnlocked) return;
     if (!currentVideo || currentVideo.videoId === currentVideoIdRef.current) return;
     currentVideoIdRef.current = currentVideo.videoId;
     let cancelled = false;
@@ -107,25 +104,28 @@ export default function TVView() {
       setIsLoading(true);
       setAudioError(null);
 
-      const audioPromise = (async () => {
-        try {
+      // Load audio and YouTube API in parallel, but don't start playback until both ready
+      const [audioResult] = await Promise.allSettled([
+        (async () => {
           if (preloadedRef.current?.videoId === currentVideo!.videoId) {
             audioEngine.activatePreloaded(preloadedRef.current.audio);
             preloadedRef.current = null;
           } else {
             await audioEngine.load(currentVideo!.videoId);
           }
-          if (!cancelled) setIsLoading(false);
-        } catch (err: unknown) {
-          if (!cancelled) {
-            setAudioError(err instanceof Error ? err.message : 'Failed to load audio');
-            setIsLoading(false);
-          }
-        }
-      })();
+        })(),
+        loadYouTubeAPI(),
+      ]);
 
-      await loadYouTubeAPI();
       if (cancelled || !iframeRef.current) return;
+
+      if (audioResult.status === 'rejected') {
+        setAudioError(audioResult.reason instanceof Error ? audioResult.reason.message : 'Failed to load audio');
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(false);
 
       if (ytPlayerRef.current) {
         try { ytPlayerRef.current.destroy(); } catch {}
@@ -135,7 +135,7 @@ export default function TVView() {
       ytPlayerRef.current = new window.YT.Player(iframeRef.current, {
         videoId: currentVideo!.videoId,
         playerVars: {
-          autoplay: 1,
+          autoplay: 0,
           controls: 0,
           mute: 1,
           rel: 0,
@@ -144,8 +144,11 @@ export default function TVView() {
         },
         events: {
           onReady: async (event: YT.PlayerEvent) => {
-            await audioPromise;
-            if (!cancelled) event.target.playVideo();
+            if (!cancelled) {
+              // Start audio first to warm up the audio context, then immediately start video
+              await audioEngine.play();
+              event.target.playVideo();
+            }
           },
           onStateChange: (event: YT.OnStateChangeEvent) => {
             if (event.data === window.YT.PlayerState.PLAYING) {
@@ -172,15 +175,14 @@ export default function TVView() {
       }
       currentVideoIdRef.current = null;
     };
-  }, [currentVideo?.videoId, audioEngine, handleSongEnded]);
+  }, [currentVideo?.videoId, audioEngine, handleSongEnded, audioUnlocked]);
 
   if (!audioUnlocked) {
     return (
       <div
         className="h-screen w-screen bg-black flex flex-col items-center justify-center cursor-pointer"
         onClick={async () => {
-          const Tone = await import('tone');
-          await Tone.start();
+          await unlockAudio();
           setAudioUnlocked(true);
         }}
       >
