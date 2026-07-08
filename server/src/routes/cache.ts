@@ -1,13 +1,24 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { spawn, spawnSync } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { songQueries, CachedSong } from '../db';
 import { publish, markDownloading, markDone } from '../library';
+import { isValidVideoId } from '../validation';
 
 const router = Router();
 
 const cacheDir = path.join(__dirname, '..', '..', 'cache');
+
+// Reject malformed video ids on every /:videoId route before they reach
+// path.join / fs.rmSync / yt-dlp.
+router.param('videoId', (_req: Request, res: Response, next: NextFunction, videoId: string) => {
+  if (!isValidVideoId(videoId)) {
+    res.status(400).json({ error: 'Invalid videoId' });
+    return;
+  }
+  next();
+});
 
 function findYtDlp(): string {
   const candidates = [
@@ -24,6 +35,29 @@ function findYtDlp(): string {
 }
 
 let ytDlpBin: string | null = null;
+
+// Parse a single-range `Range` header. Returns the byte range to serve,
+// 'unsatisfiable' for a well-formed range outside the file (→ 416), or
+// null for malformed/multi-range headers (→ ignore, serve the whole file).
+function parseByteRange(
+  header: string,
+  fileSize: number,
+): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === '' && match[2] === '')) return null;
+
+  if (match[1] === '') {
+    // Suffix range (bytes=-N): the last N bytes.
+    const suffixLength = parseInt(match[2], 10);
+    if (suffixLength === 0) return 'unsatisfiable';
+    return { start: Math.max(fileSize - suffixLength, 0), end: fileSize - 1 };
+  }
+
+  const start = parseInt(match[1], 10);
+  const end = match[2] === '' ? fileSize - 1 : Math.min(parseInt(match[2], 10), fileSize - 1);
+  if (start >= fileSize || start > end) return 'unsatisfiable';
+  return { start, end };
+}
 
 // GET /api/cache — return all songs
 router.get('/', (_req: Request, res: Response) => {
@@ -68,27 +102,39 @@ router.get('/:videoId/audio', (req: Request, res: Response) => {
   const fileSize = stat.size;
   const rangeHeader = req.headers.range;
 
-  if (rangeHeader) {
-    const parts = rangeHeader.replace(/bytes=/, '').split('-');
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-    const chunkSize = end - start + 1;
+  const streamFile = (opts?: { start: number; end: number }) => {
+    const stream = fs.createReadStream(song.filePath, opts);
+    stream.on('error', (err) => {
+      // Headers are already sent; destroying the response is all we can do.
+      // Without this handler the error event crashes the process.
+      console.error(`[cache] stream error for ${videoId}:`, err);
+      res.destroy();
+    });
+    stream.pipe(res);
+  };
 
+  const range = rangeHeader ? parseByteRange(rangeHeader, fileSize) : null;
+
+  if (range === 'unsatisfiable') {
+    res.writeHead(416, { 'Content-Range': `bytes */${fileSize}` });
+    res.end();
+  } else if (range) {
     res.writeHead(206, {
-      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+      'Content-Range': `bytes ${range.start}-${range.end}/${fileSize}`,
       'Accept-Ranges': 'bytes',
-      'Content-Length': chunkSize,
+      'Content-Length': range.end - range.start + 1,
       'Content-Type': 'audio/webm',
     });
-
-    fs.createReadStream(song.filePath, { start, end }).pipe(res);
+    streamFile(range);
   } else {
+    // No Range header, or one we can't parse — RFC 9110 says to ignore
+    // malformed ranges and serve the full representation.
     res.writeHead(200, {
       'Content-Length': fileSize,
       'Content-Type': 'audio/webm',
       'Accept-Ranges': 'bytes',
     });
-    fs.createReadStream(song.filePath).pipe(res);
+    streamFile();
   }
 });
 

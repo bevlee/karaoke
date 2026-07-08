@@ -8,6 +8,9 @@ interface QueueItem {
   title: string;
   channel: string;
   thumbnail: string;
+  // Unique per enqueue, so the same video queued twice yields two
+  // distinguishable entries (the TV keys playback on this).
+  queueId?: number;
 }
 
 interface LibrarySong {
@@ -73,6 +76,7 @@ const state = {
 
 let currentPitch = 0;
 let librarySnapshot: LibrarySong[] = [];
+let nextQueueId = 1;
 
 const clients = new Set<WebSocket>();
 let macSocket: WebSocket | null = null;
@@ -106,6 +110,7 @@ function autoFillFromCache(): boolean {
     title: pick.title,
     channel: pick.channel,
     thumbnail: pick.thumbnail,
+    queueId: nextQueueId++,
   });
   state.currentIndex = 0;
   return true;
@@ -154,7 +159,7 @@ export function setupWebSocket(server: Server) {
           break;
 
         case 'addToQueue':
-          state.queue.push(msg.video);
+          state.queue.push({ ...msg.video, queueId: nextQueueId++ });
           if (state.currentIndex === -1) state.currentIndex = 0;
           broadcastState();
           break;
@@ -166,6 +171,10 @@ export function setupWebSocket(server: Server) {
             if (state.queue.length === 0) {
               state.currentIndex = -1;
               autoFillFromCache();
+            } else if (state.currentIndex >= state.queue.length) {
+              // Removed the currently playing last item — fall back to the
+              // new last item instead of pointing past the end of the queue.
+              state.currentIndex = state.queue.length - 1;
             }
             broadcastState();
           }
@@ -187,6 +196,14 @@ export function setupWebSocket(server: Server) {
           ) {
             const [moved] = state.queue.splice(fromIndex, 1);
             state.queue.splice(toIndex, 0, moved);
+            // Keep currentIndex pointing at the same song after the move.
+            if (fromIndex === state.currentIndex) {
+              state.currentIndex = toIndex;
+            } else if (fromIndex < state.currentIndex && toIndex >= state.currentIndex) {
+              state.currentIndex--;
+            } else if (fromIndex > state.currentIndex && toIndex <= state.currentIndex) {
+              state.currentIndex++;
+            }
             broadcastState();
           }
           break;

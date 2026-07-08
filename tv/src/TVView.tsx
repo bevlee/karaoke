@@ -43,16 +43,27 @@ export default function TVView() {
   const [audioError, setAudioError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
-  const currentVideoIdRef = useRef<string | null>(null);
+  const currentKeyRef = useRef<string | number | null>(null);
+  const lastEndedKeyRef = useRef<string | number | null>(null);
 
   const { state, skip, onPlaybackCommand, onPitchChange, connected } = sync;
   const { queue, currentIndex, pitch } = state;
   const currentVideo = currentIndex >= 0 ? queue[currentIndex] : null;
+  // Key playback on the queue entry, not the videoId: the same video queued
+  // twice in a row must restart playback. queueId is assigned by the state
+  // service; fall back to videoId for entries from an older server.
+  const currentKey = currentVideo ? currentVideo.queueId ?? currentVideo.videoId : null;
   const nextVideo = currentIndex >= 0 && currentIndex < queue.length - 1
     ? queue[currentIndex + 1]
     : null;
 
   const handleSongEnded = useCallback(() => {
+    // The audio buffer's `ended` and the YouTube player's ENDED state both
+    // land here, and their durations differ slightly — only send one skip
+    // per queue entry or the second skip drops the next song.
+    const key = currentKeyRef.current;
+    if (key === null || lastEndedKeyRef.current === key) return;
+    lastEndedKeyRef.current = key;
     skip();
   }, [skip]);
 
@@ -96,8 +107,8 @@ export default function TVView() {
 
   useEffect(() => {
     if (!audioUnlocked) return;
-    if (!currentVideo || currentVideo.videoId === currentVideoIdRef.current) return;
-    currentVideoIdRef.current = currentVideo.videoId;
+    if (!currentVideo || currentKey === null || currentKey === currentKeyRef.current) return;
+    currentKeyRef.current = currentKey;
     let cancelled = false;
 
     async function init() {
@@ -173,9 +184,9 @@ export default function TVView() {
         try { ytPlayerRef.current.destroy(); } catch {}
         ytPlayerRef.current = null;
       }
-      currentVideoIdRef.current = null;
+      currentKeyRef.current = null;
     };
-  }, [currentVideo?.videoId, audioEngine, handleSongEnded, audioUnlocked]);
+  }, [currentKey, audioEngine, handleSongEnded, audioUnlocked]);
 
   if (!audioUnlocked) {
     return (

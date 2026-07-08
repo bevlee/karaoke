@@ -196,7 +196,7 @@ export default function RemoteView() {
             ) : (
               queue.map((video, index) => (
                 <div
-                  key={`${video.videoId}-${index}`}
+                  key={video.queueId ?? `${video.videoId}-${index}`}
                   className={`flex items-center gap-3 rounded-xl p-3 ${
                     index === currentIndex
                       ? 'bg-purple-900/40 border border-purple-500/50'

@@ -1,15 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { VideoResult, LibrarySong } from '../types';
+import type { VideoResult, QueueItem, LibrarySong } from '../types';
 
 export interface KaraokeState {
-  queue: VideoResult[];
+  queue: QueueItem[];
   currentIndex: number;
   pitch: number;
-  history: VideoResult[];
+  history: QueueItem[];
 }
 
 type ServerMessage =
-  | { type: 'state'; queue: VideoResult[]; currentIndex: number; pitch: number; history: VideoResult[] }
+  | { type: 'state'; queue: QueueItem[]; currentIndex: number; pitch: number; history: QueueItem[] }
   | { type: 'songEnded' }
   | { type: 'playbackCommand'; command: 'play' | 'pause' }
   | { type: 'pitchChange'; semitones: number }
@@ -47,7 +47,11 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
   const pitchChangeRef = useRef<((semitones: number) => void) | null>(null);
 
   useEffect(() => {
+    let disposed = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
     function connect() {
+      if (disposed) return;
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
@@ -56,8 +60,9 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
         ws.send(JSON.stringify({ type: 'hello', role: 'remote' }));
       };
       ws.onclose = () => {
+        if (disposed) return;
         setConnected(false);
-        setTimeout(connect, 2000);
+        reconnectTimer = setTimeout(connect, 2000);
       };
 
       ws.onmessage = (event) => {
@@ -88,7 +93,12 @@ export function useKaraokeSync(wsUrl: string): KaraokeSync {
     }
 
     connect();
-    return () => { wsRef.current?.close(); };
+    return () => {
+      disposed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      wsRef.current?.close();
+      wsRef.current = null;
+    };
   }, [wsUrl]);
 
   const send = useCallback((msg: object) => {
