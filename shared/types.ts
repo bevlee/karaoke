@@ -5,6 +5,12 @@ export interface VideoResult {
   thumbnail: string;
 }
 
+// A queue entry: the video plus a server-assigned id unique per enqueue,
+// so the same video queued twice yields two distinguishable entries.
+export interface QueueItem extends VideoResult {
+  queueId?: number;
+}
+
 export interface LibrarySong {
   videoId: string;
   title: string;
@@ -25,7 +31,7 @@ export type WSMessage =
   | { type: 'getState' }
   | { type: 'libraryUpdate'; library: LibrarySong[] }
   | { type: 'requestDownload'; video: VideoResult }
-  | { type: 'state'; queue: VideoResult[]; currentIndex: number; pitch: number; history: VideoResult[] }
+  | { type: 'state'; queue: QueueItem[]; currentIndex: number; pitch: number; history: QueueItem[] }
   | { type: 'library'; library: LibrarySong[] }
   | { type: 'songEnded' }
   | { type: 'pitchChange'; semitones: number };

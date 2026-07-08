@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
 import { songQueries } from '../db';
+import { isValidVideoId } from '../validation';
 
 const router = Router();
 
@@ -24,8 +25,8 @@ let ytDlpBin: string | null = null;
 // Stream audio — serve from cache if available, otherwise stream via yt-dlp
 router.get('/stream', async (req: Request, res: Response) => {
   const { videoId } = req.query;
-  if (!videoId || typeof videoId !== 'string') {
-    res.status(400).json({ error: 'Missing videoId' });
+  if (!isValidVideoId(videoId)) {
+    res.status(400).json({ error: 'Missing or invalid videoId' });
     return;
   }
 
@@ -45,7 +46,13 @@ router.get('/stream', async (req: Request, res: Response) => {
       'Content-Length': stat.size,
       'Content-Type': 'audio/webm',
     });
-    fs.createReadStream(cached.filePath).pipe(res);
+    const stream = fs.createReadStream(cached.filePath);
+    stream.on('error', (err) => {
+      // Headers already sent; without this handler the error crashes the process.
+      console.error(`[audio] stream error for ${videoId}:`, err);
+      res.destroy();
+    });
+    stream.pipe(res);
     return;
   }
 
